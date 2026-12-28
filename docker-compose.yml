@@ -22,7 +22,7 @@ x-api-image: &api-image
 services:
   postgres:
     <<: *locked
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     # The image's own user: its setup then needs no root.
     user: '70:70'
     # Never log failing statements or their details (they can hold values).
