@@ -19,7 +19,7 @@ function Leaf({ title, accent = false, children }: { title: string; accent?: boo
 
 export function Landing() {
   const { account } = useAuth();
-  const { sourceUrl, webUrl, calls } = useSite();
+  const { sourceUrl, webUrl, calls, freeCalls } = useSite();
   const deleted = useOneTimeFlag('deleted');
   const next = account ? (
     <Link
@@ -78,9 +78,9 @@ export function Landing() {
             Call landlines and mobiles internationally. Paid with BTC, XMR, and more. Charged per minute.
           </Leaf>
           <Leaf title="Transparency">
-            Voko stores nothing that identifies you. The call provider can see the IP address that connects to
-            a call, so we highly recommend <a href="https://mullvad.net">Mullvad</a> to protect your identity
-            on calls. Read more on our <Link href="/privacy">privacy page</Link>.
+            Voko stores nothing that identifies you. The phone network sees your IP address when you call, so
+            we highly recommend <a href="https://mullvad.net">Mullvad</a>. See{' '}
+            <Link href="/privacy">who sees what</Link>.
           </Leaf>
         </div>
         <div className="mt-12 flex flex-wrap justify-center gap-6">
@@ -89,6 +89,11 @@ export function Landing() {
           </Link>
           {next}
         </div>
+        {freeCalls ? (
+          <p className="mt-6 text-center text-muted">
+            Both online? <Link href="/talk">Call browser to browser for free</Link>.
+          </p>
+        ) : null}
       </section>
 
       <section aria-labelledby="who-heading">

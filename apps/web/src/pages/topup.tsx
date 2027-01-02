@@ -6,7 +6,7 @@ import { Loading, PageTitle } from '../components/layout.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useAuth, type Account } from '../lib/auth.tsx';
 import { day, dollars } from '../lib/format.ts';
-import { capPreview, choiceText, payChoices, type PayChoice } from '../lib/payments.ts';
+import { capPreview, choiceText, minimumFor, payChoices, type PayChoice } from '../lib/payments.ts';
 import { useSite, type PaymentMethod } from '../lib/site.tsx';
 
 const keyOf = (choice: PayChoice): string => `${choice.method.id}:${choice.coin ?? ''}`;
@@ -171,12 +171,20 @@ export default function Topup() {
 
   const presets = topup.presetsMicros;
   const chosenPreset = preset === 'other' || presets.includes(preset) ? preset : (presets[0] ?? 'other');
-  const amount: Amount =
+  const choices = payChoices(topup.methods);
+  const choice = choices.find((c) => keyOf(c) === choiceKey) ?? choices[0];
+  const min = minimumFor(choice, topup.minMicros);
+  const entered: Amount =
     chosenPreset === 'other'
       ? parseAmount(other, topup.minMicros, topup.maxMicros)
       : { micros: chosenPreset, error: null };
-  const choices = payChoices(topup.methods);
-  const choice = choices.find((c) => keyOf(c) === choiceKey) ?? choices[0];
+  const amount: Amount =
+    entered.micros !== null && entered.micros < min
+      ? {
+          micros: null,
+          error: `Other coins need at least ${dollars(min)}: exchanges refuse smaller swaps. Choose a larger amount or another way to pay.`,
+        }
+      : entered;
   const method = choice?.method;
   const cards = topup.methods.some((m) => m.kind === 'card');
   // Crypto-only: no limit to explain, unless an earlier card payment still sets one.
@@ -248,9 +256,12 @@ export default function Topup() {
                 />
               </span>
             </div>
-            <p id="amount-hint" className={`mt-2 text-sm ${amount.error ? 'text-alarm' : 'text-muted'}`}>
-              {amount.error ??
-                `Between ${dollars(topup.minMicros)} and ${dollars(topup.maxMicros)}, in US dollars.`}
+            <p
+              id="amount-hint"
+              aria-live="polite"
+              className={`mt-2 text-sm ${amount.error ? 'text-alarm' : 'text-muted'}`}
+            >
+              {amount.error ?? `Between ${dollars(min)} and ${dollars(topup.maxMicros)}, in US dollars.`}
             </p>
           </fieldset>
 
@@ -280,6 +291,11 @@ export default function Topup() {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded border border-line bg-tint p-4 sm:p-5 lg:col-span-2">
               <div className="min-w-[16rem] flex-1">
                 {showLimit ? <LimitAfter account={account} rules={caps} method={method} /> : null}
+                {site.support ? (
+                  <p className="text-sm">
+                    Problem paying? <Link href="/support">Contact support</Link>
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-wrap items-center gap-4">
                 <button type="submit" className="btn btn-primary" disabled={amount.micros === null || busy}>
@@ -309,8 +325,19 @@ export default function Topup() {
             <Link href="/privacy">privacy policy</Link>.
           </p>
           <p className="text-sm text-muted">
-            Paid but no credit after a few hours? Email {site.operator.contact ?? 'us'} your account reference
-            (on your <Link href="/account">account page</Link>) and the checkout link. We’ll add it by hand.
+            Paid but no credit after a few hours?{' '}
+            {site.support ? (
+              <>
+                Send <Link href="/support">support</Link> the checkout link and tick “Include my account
+                reference”.
+              </>
+            ) : (
+              <>
+                Email {site.operator.contact ?? 'us'} your account reference (on your{' '}
+                <Link href="/account">account page</Link>) and the checkout link.
+              </>
+            )}{' '}
+            We’ll add it by hand.
           </p>
         </div>
       </div>

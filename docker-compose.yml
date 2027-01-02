@@ -166,6 +166,58 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # Optional relay for free calls between browsers: docker compose --profile turn up -d
+  # Needs TURN_URLS and TURN_SECRET in .env, and port 3478 (UDP and TCP) open.
+  turn:
+    <<: *locked
+    profiles: [turn]
+    image: coturn/coturn:4.19.2-r0-alpine@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
+    # Not the image's start script: it runs each argument through eval.
+    entrypoint: [turnserver]
+    # The binary carries this capability (for ports below 1024); it won't start without it.
+    cap_add: [NET_BIND_SERVICE]
+    # Alone on its network, with a fixed address. Both sides of a call are relayed here, so their
+    # relays reach each other inside this container and the relay ports are never published.
+    networks:
+      turn:
+        ipv4_address: ${TURN_NET:-10.231.78}.2
+    ports:
+      - '${TURN_PORT:-3478}:3478/tcp'
+      - '${TURN_PORT:-3478}:3478/udp'
+    read_only: true
+    tmpfs: [/tmp, /var/lib/coturn]
+    mem_limit: 256m
+    pids_limit: 100
+    command:
+      - -n
+      - --listening-port=3478
+      - --relay-ip=${TURN_NET:-10.231.78}.2
+      - --min-port=49152
+      - --max-port=49407
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:-}
+      - --realm=${DOMAIN:-}
+      - --fingerprint
+      - --no-tls
+      - --no-stun
+      - --no-tcp-relay
+      - --no-multicast-peers
+      # Relays only to this container: it can't be used to reach anything else.
+      - --denied-peer-ip=0.0.0.0-255.255.255.255
+      - --denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --allowed-peer-ip=${TURN_NET:-10.231.78}.2
+      # Voice needs about 8 KB/s each way.
+      - --max-bps=32000
+      - --user-quota=4
+      - --total-quota=256
+      - --stale-nonce=600
+      - --pidfile=/tmp/turnserver.pid
+      - --log-file=stdout
+    # Its logs can hold IP addresses: keep none.
+    logging:
+      driver: none
+    restart: unless-stopped
+
 networks:
   # Only the API and the migrations reach the database, and the database reaches nothing else.
   db:
@@ -173,6 +225,10 @@ networks:
   web:
     internal: true
   tor:
+  turn:
+    ipam:
+      config:
+        - subnet: ${TURN_NET:-10.231.78}.0/29
 
 volumes:
   pgdata:

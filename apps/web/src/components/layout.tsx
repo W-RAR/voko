@@ -58,6 +58,11 @@ function Strip() {
 
 function Tabs() {
   const { account, loading } = useAuth();
+  const { freeCalls, support } = useSite();
+  const help: Array<[string, ReactNode]> = support ? [['/support', 'Support']] : [];
+  const free: Array<[string, ReactNode]> = [
+    ...(freeCalls ? [['/talk', 'Free calls'] as [string, ReactNode]] : []),
+  ];
   const [location] = useLocation();
   const current = (href: string) =>
     (href === '/' ? location === '/' : location.startsWith(href)) ? ('page' as const) : undefined;
@@ -65,8 +70,10 @@ function Tabs() {
     ? [
         ['/', 'Home'],
         ['/call', 'Call'],
+        ...free,
         ['/rates', 'Rates'],
         ['/faq', 'Questions'],
+        ...help,
         [
           '/account',
           <>
@@ -77,8 +84,10 @@ function Tabs() {
     : [
         ['/', 'Home'],
         ['/how-it-works', 'How it works'],
+        ...free,
         ['/rates', 'Rates'],
         ['/faq', 'Questions'],
+        ...help,
         ['/privacy', 'Privacy'],
       ];
   return (
@@ -97,10 +106,18 @@ function Tabs() {
 }
 
 function Footer() {
-  const { operator, sourceUrl, onionUrl } = useSite();
+  const { operator, sourceUrl, onionUrl, support } = useSite();
   return (
     <footer className="mt-20 border-t border-line bg-tint py-9 text-[0.95rem] text-muted">
       <div className={`${COLUMN} grid gap-5`}>
+        {support ? (
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="text-lg font-semibold text-ink">Need help?</span>
+            <Link href="/support" className="btn btn-primary">
+              Contact support
+            </Link>
+          </p>
+        ) : null}
         <EmergencyNotice className="bg-panel" />
         <nav aria-label="Legal" className="flex flex-wrap gap-x-6 gap-y-2">
           <Link href="/terms">Terms</Link>

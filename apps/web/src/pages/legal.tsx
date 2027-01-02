@@ -22,7 +22,7 @@ function TemplateNotice() {
 }
 
 function Terms() {
-  const { operator, topup } = useSite();
+  const { operator, topup, freeCalls } = useSite();
   const name = <Fill value={operator.name} label="OPERATOR NAME" />;
   return (
     <>
@@ -40,6 +40,9 @@ function Terms() {
       <p>
         You buy prepaid credit to call phone numbers from your browser. Calls are billed at the prices shown
         before each call and on the rates page. When your credit runs out, the call ends.
+        {freeCalls
+          ? ' Free calls between two browsers need no credit, and only the person who makes the link needs an account.'
+          : ''}
       </p>
       <h2>Not for emergency calls</h2>
       <p>
@@ -94,105 +97,264 @@ function Terms() {
   );
 }
 
+/** Who learns what, side by side. */
+function WhoSees() {
+  const { calls, freeCalls } = useSite();
+  const rows: Array<[string, string, string]> = [
+    [
+      'Who can hear you',
+      'The person you call, and the phone companies carrying the call',
+      'Only the other person',
+    ],
+    [
+      'Who sees your IP address',
+      'The phone network. A VPN hides it',
+      'Our relay, during the call. Never the other person. A VPN hides it',
+    ],
+    ['Who sees the number you call', 'The phone network, and us until it’s dialed', 'There is no number'],
+    [
+      'Who keeps a record',
+      'The phone network: the number, when and how long. We can see that record; it names no account',
+      'Nobody',
+    ],
+    [
+      'What the other person sees',
+      calls.callerIdWithheld ? 'No number' : 'A shared number, never yours',
+      'That someone joined',
+    ],
+  ];
+  return (
+    <div className="my-5 overflow-x-auto" role="region" aria-label="Who sees what" tabIndex={0}>
+      <table className="w-full max-w-[70ch] border-collapse text-left text-[0.95rem]">
+        <thead>
+          <tr className="border-b border-line align-bottom">
+            <td />
+            <th scope="col" className="p-2.5">
+              Calls to phones
+            </th>
+            {freeCalls ? (
+              <th scope="col" className="p-2.5">
+                Free calls
+              </th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([what, phone, free]) => (
+            <tr key={what} className="border-b border-line align-top">
+              <th scope="row" className="py-2.5 pr-2.5 font-semibold">
+                {what}
+              </th>
+              <td className="p-2.5">{phone}</td>
+              {freeCalls ? <td className="p-2.5">{free}</td> : null}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Privacy() {
-  const { operator, sessionDays, backupDays, topup, caps } = useSite();
+  const { operator, sessionDays, backupDays, topup, caps, freeCalls, support } = useSite();
   const btcpay = topup.methods.find((m) => m.id === 'btcpay');
   const stripe = topup.methods.some((m) => m.id === 'stripe');
+  const card = topup.methods.some((m) => m.kind === 'card');
   return (
     <>
-      <h2>Who is responsible</h2>
-      <p>
-        <Fill value={operator.name} label="OPERATOR NAME" />, contact{' '}
-        <Fill value={operator.contact} label="CONTACT ADDRESS" />.
-      </p>
-      <h2>What we store</h2>
+      <h2>In short</h2>
       <ul>
-        <li>A keyed hash of your 12-word passphrase, to find your account. Never the passphrase itself.</li>
+        <li>No name, email or phone number to sign up. Your account is a 12-word passphrase.</li>
+        <li>We don’t record calls, keep a call history or log IP addresses.</li>
         <li>
-          Your balance, the account’s status (active, paused for review or closed, and our reason if we pause
-          or close it), and the day (never the time) it was made, first topped up and last paid by card. No
-          list of what you added or spent.
+          <strong>The phone network does keep call records</strong>, and sees your IP address when you call a
+          phone. We highly recommend <a href="https://mullvad.net">Mullvad</a>.
+        </li>
+        <li>No analytics, trackers or third-party scripts. One cookie, to keep you logged in.</li>
+      </ul>
+      <h2>Who sees what</h2>
+      <WhoSees />
+
+      <h2>Your account</h2>
+      <p>We store:</p>
+      <ul>
+        <li>A keyed hash of your passphrase, to find your account. Never the passphrase.</li>
+        <li>Your balance. No list of what you added or spent.</li>
+        <li>Whether the account is active, paused or closed, and our reason if we paused or closed it.</li>
+        <li>The day, never the time, it was made, first topped up and last paid by card.</li>
+        <li>
+          Your logins: a hash of a random token and the day it expires, {sessionDays} days after you log in,
+          or sooner if you log out. Never when you logged in.
+        </li>
+      </ul>
+
+      <h2>Calls to phones</h2>
+      <ul>
+        <li>
+          <strong>Us:</strong> nothing on disk. During a call our server holds it in memory: the number until
+          it’s dialed, the rest until 10 minutes after the call ends (up to 5 hours if the phone network is
+          slow to confirm the end).
         </li>
         <li>
-          No call history, and nothing about your calls on disk. We don’t record calls. While a call happens,
-          the server holds it in memory only: the number until it’s dialed, the rest until 10 minutes after
-          the call ends (up to 5 hours if the phone network is slow to confirm the end). Our account with the
-          phone network keeps a record of each call; see below.
+          <strong>The phone network:</strong> your browser connects to it directly, from the moment you enter
+          a number. It gets the audio, your IP address, the number you call, and when and for how long. It
+          never gets your account details.
         </li>
         <li>
-          A payment while it’s being confirmed: the amount, the provider’s reference, and when it was made and
-          paid. Deleted about an hour after the credit is added, or after 2 days if it’s never paid
+          <strong>Call records:</strong> our account with the phone network keeps one for each call: the
+          number, the caller ID shown, when and how long. We can see them. The network keeps them under its
+          own privacy policy.
+        </li>
+        <li>
+          <strong>Encryption:</strong> from your browser to the phone network, not end to end. After that it’s
+          an ordinary phone call, and the phone companies carrying it can listen. That’s true of every service
+          that calls ordinary phones.
+        </li>
+      </ul>
+
+      {freeCalls ? (
+        <>
+          <h2>Free calls</h2>
+          <ul>
+            <li>
+              <strong>End-to-end encrypted.</strong> Your two browsers make the keys and never give them to
+              us. We can’t listen, not even later with the link.
+            </li>
+            <li>
+              <strong>Our relay</strong> carries the audio, so the other person never sees your IP address. It
+              sees both IP addresses during the call, and for how long. It keeps no logs.
+            </li>
+            <li>
+              <strong>The link is the key.</strong> Whoever has it can join while one of the two places is
+              free. Send it over something you trust, such as Signal, or add a password. The password never
+              reaches us.
+            </li>
+            <li>
+              <strong>What our server holds:</strong> in memory only, the link’s random ID, a check for the
+              password if there is one, and, while someone is there, a random token for each person and the
+              encrypted messages on their way. All gone 24 hours after the link is made, at the latest. No
+              record that a call happened.
+            </li>
+            <li>
+              <strong>Who made the link:</strong> not noted. We only count, for an hour, how many links each
+              account made.
+            </li>
+            <li>
+              <strong>Your speech pattern:</strong> encrypted audio can still give away when someone talks. In
+              Chrome, Brave and Edge we hide that by making every audio packet the same size.
+            </li>
+          </ul>
+        </>
+      ) : null}
+
+      <h2>Payments</h2>
+      <ul>
+        <li>
+          <strong>Us:</strong> the amount, the provider’s reference, and when it was made and paid. Deleted
+          about an hour after your credit is added, or after 2 days if it’s never paid
           {stripe ? ' (up to 3 weeks while Stripe is still confirming it)' : ''}.
         </li>
-        {topup.methods.some((m) => m.kind === 'card') ? (
-          <li>
-            If you paid by card in the last {caps.cardRiskDays} days: one number in memory, what you spent on
-            calls today, for the daily card limit. Nothing about the calls themselves. A restart forgets it.
-          </li>
-        ) : null}
-        <li>
-          Login sessions: a hash of a random token and the day it expires, {sessionDays} days after you log in
-          (sooner if you log out). Never the time you logged in.
-        </li>
-        <li>Daily totals of money in and out, with no account attached, kept for tax records.</li>
-      </ul>
-      <p>
-        Deleted data can stay in the database’s files until it’s overwritten, and in our encrypted backups{' '}
-        {backupDays ? `for up to ${backupDays} days` : 'for as long as we keep backups'}.
-      </p>
-      <h2>What we don’t store</h2>
-      <ul>
-        <li>Your name, email address, phone number or postal address.</li>
-        <li>
-          IP addresses. Our web server sees them in transit but doesn’t log them. Rate limits use a hash that
-          changes every hour and stays in memory. When you’re logged in, your address is compared in memory
-          with public VPN and data-centre lists, to warn you if you have no VPN; the result isn’t kept.
-        </li>
-        <li>Analytics or tracking data. The site loads nothing from third parties.</li>
-      </ul>
-      <h2>What others can see</h2>
-      <ul>
-        <li>
-          <strong>The phone network</strong> that carries calls gets the call audio and sees your IP address
-          (your browser connects to it directly from the moment you enter a number), the numbers you call, and
-          when and for how long. Our account with it keeps a record of each call: the number, the caller ID
-          shown, when and how long. We can see these records; the network keeps them under its own privacy
-          policy. It never gets your account details from us.
-        </li>
-        {stripe ? (
-          <li>
-            <strong>Stripe</strong>, if you pay by card, receives your card details, your email address (its
-            checkout page requires one), sometimes your name and billing address, and your IP address, and
-            keeps them under its own policy. It gets a random number for the payment, never anything about
-            your account. Stripe’s payment notice to our server can include the name, email address and
-            billing address you entered; we don’t store or log them.
-          </li>
-        ) : null}
         {btcpay ? (
           <li>
-            <strong>BTCPay Server</strong>, which we run for crypto payments ({cryptoWords(btcpay, 'and')}),
-            sees the payment, a random number for it and your IP address while you pay, never your account.
+            <strong>Crypto ({cryptoWords(btcpay, 'and')}):</strong> goes through BTCPay Server, which we run.
+            It sees the payment, a random number for it and your IP address while you pay, never your account.
             Bitcoin transactions are public on the blockchain.
           </li>
         ) : null}
         {btcpay?.altcoins ? (
           <li>
-            <strong>Trocador</strong> and the exchange that does the swap, if you pay with another coin, see
-            the coins you send, our payment address, the amount and your IP address, never your account. The
-            exchange can check the payment and hold it.
+            <strong>Other coins:</strong> Trocador and the exchange that does the swap see the coins you send,
+            our payment address, the amount and your IP address, never your account. The exchange can check
+            the payment and hold it.
           </li>
         ) : null}
-        <li>The people you call see a shared caller ID, or no number, never anything about you.</li>
+        {stripe ? (
+          <li>
+            <strong>Cards:</strong> Stripe gets your card details, your email address (its checkout page
+            requires one), sometimes your name and billing address, and your IP address, and keeps them under
+            its own policy. It gets a random number for the payment, never anything about your account. Its
+            notice to our server can include the name, email address and billing address you entered; we don’t
+            store or log them.
+          </li>
+        ) : null}
+        {card ? (
+          <li>
+            <strong>Card limit:</strong> if you paid by card in the last {caps.cardRiskDays} days, one number
+            in memory: what you spent on calls today. Nothing about the calls. A restart forgets it.
+          </li>
+        ) : null}
         <li>
-          Our hosting provider, <Fill value={operator.hosting} label="HOSTING PROVIDER" />, runs the servers
-          and could in principle access what they hold.
+          <strong>Tax records:</strong> daily totals of money in and out, with no account attached.
         </li>
       </ul>
-      <h2>Your rights</h2>
+
+      {support ? (
+        <>
+          <h2>Support messages</h2>
+          <p>
+            Your message reaches us by email, with your email address if you give one and your account
+            reference only if you tick the box. This server keeps no copy.{' '}
+            {support === 'encrypted'
+              ? 'It’s encrypted to our key first, so the email services that carry it see only that someone wrote, and when.'
+              : 'The email services that carry it could read it.'}{' '}
+            We keep the email while we deal with it.
+          </p>
+        </>
+      ) : null}
+
+      <h2>Visiting this website</h2>
+      <ul>
+        <li>
+          <strong>IP addresses:</strong> our web server sees yours, as every website does, but doesn’t log it.
+          To stop abuse we count requests under a hash of it, in memory, with a key that changes every hour.
+        </li>
+        <li>
+          <strong>VPN check:</strong> when you’re logged in, your address is compared in memory with public
+          lists of VPN and data-center addresses, to warn you if you have no VPN. The result isn’t kept.
+        </li>
+        <li>
+          <strong>Error logs:</strong> if something fails, our server notes what failed. IP addresses, phone
+          numbers and passphrases are removed first.
+        </li>
+      </ul>
+
+      <h2>What you have to trust</h2>
+      <ul>
+        <li>
+          <strong>Us.</strong> The code is public, but it runs on our server and in the page we send you. You
+          trust that it’s the code we published.
+        </li>
+        <li>
+          <strong>Our hosting provider,</strong> <Fill value={operator.hosting} label="HOSTING PROVIDER" />.
+          It runs the servers and could in principle access what they hold.
+        </li>
+        {freeCalls ? (
+          <li>
+            <strong>The encryption.</strong> It uses what’s built into your browser. No independent expert has
+            audited how we use it.
+          </li>
+        ) : null}
+      </ul>
+
+      <h2>Deleting your data</h2>
       <p>
-        Your account page shows your balance and lets you delete the account and its data at any time; copies
-        in backups go when those backups expire. We don’t know who you are, so we can only act on requests
-        made from inside your account. Questions: <Fill value={operator.contact} label="CONTACT ADDRESS" />.
+        You can delete your account and its data at any time on your account page. Deleted data can stay in
+        the database’s files until it’s overwritten, and in our encrypted backups{' '}
+        {backupDays ? `for up to ${backupDays} days` : 'for as long as we keep backups'}. We don’t know who
+        you are, so we can only act on requests made from inside your account.
+      </p>
+
+      <h2>Who is responsible</h2>
+      <p>
+        <Fill value={operator.name} label="OPERATOR NAME" />. Questions:{' '}
+        <Fill value={operator.contact} label="CONTACT ADDRESS" />
+        {support ? (
+          <>
+            {' '}
+            or <Link href="/support">support</Link>
+          </>
+        ) : null}
+        .
       </p>
       <p className="text-muted">
         Last updated: <Fill value={operator.updated} label="DATE" />

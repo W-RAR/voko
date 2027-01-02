@@ -5,6 +5,8 @@
 // https://developers.telnyx.com/api-reference/credentials/create-a-credential
 // https://developers.telnyx.com/docs/voice/webrtc/auth/telephony-credentials
 // https://developers.telnyx.com/api-reference/credential-connections/retrieve-a-credential-connection
+// https://developers.telnyx.com/api-reference/call-control-applications/retrieve-a-call-control-application
+// https://developers.telnyx.com/api-reference/outbound-voice-profiles/retrieve-an-outbound-voice-profile
 // https://developers.telnyx.com/docs/development/api-fundamentals/webhooks/receiving-webhooks
 //
 // A bridge passes key presses on by default (`mute_dtmf` "none"), so we don't resend them.
@@ -21,6 +23,7 @@ import {
   WebhookClockError,
   WebhookSignatureError,
   type Credential,
+  type DestinationLimits,
   type Headers,
   type TelephonyEvent,
   type TelephonyProvider,
@@ -205,6 +208,26 @@ export function createTelnyx(options: TelnyxOptions): TelephonyProvider {
     },
 
     callerNumbers: async () => callerNumbers(await allNumbers()),
+
+    /** The Call Control app's outbound voice profile: Telnyx refuses (403) calls outside it. */
+    async destinationLimits(): Promise<DestinationLimits> {
+      const app = data(
+        await request('GET', `/call_control_applications/${encodeURIComponent(options.callControlAppId)}`),
+      );
+      const profileId = (app.outbound as Record<string, unknown> | undefined)?.outbound_voice_profile_id;
+      if (typeof profileId !== 'string' || !profileId)
+        return { countries: new Set(), maxCostMicrosPerMin: null };
+      const profile = data(await request('GET', `/outbound_voice_profiles/${encodeURIComponent(profileId)}`));
+      if (profile.enabled === false) return { countries: new Set(), maxCostMicrosPerMin: null };
+      const countries = Array.isArray(profile.whitelisted_destinations)
+        ? profile.whitelisted_destinations.map((c) => String(c).toUpperCase())
+        : [];
+      const maxRate = Number(profile.max_destination_rate);
+      return {
+        countries: new Set(countries),
+        maxCostMicrosPerMin: maxRate > 0 ? Math.round(maxRate * 1_000_000) : null,
+      };
+    },
 
     async createCredential(name, ttlSecs): Promise<Credential> {
       const expiresAt = new Date(now() + ttlSecs * 1000);

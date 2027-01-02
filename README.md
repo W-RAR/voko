@@ -4,7 +4,8 @@ Anonymous calls in your browser.
 
 Call any phone internationally. Your account is a 12-word passphrase: no email, phone number or
 name. Prepaid credit in BTC, XMR and more (cards optional), charged per minute. Open source.
-No KYC. Emergency numbers can't be called.
+No KYC. Emergency numbers can't be called. Calls between two browsers are free:
+end-to-end encrypted, and neither side sees the other's IP.
 
 ## Stored
 
@@ -21,6 +22,9 @@ No KYC. Emergency numbers can't be called.
   times) 10 minutes after the call ends, or up to 5 hours if the phone network is slow to confirm
   the end.
 - In memory only, for accounts under the card limit: what they spent today. A restart forgets it.
+- In memory only, for free calls: each link's random id and, while someone is there, a
+  random token per person and the sealed messages on their way between the browsers. Gone 24 hours after the link is
+  made.
 
 ## Never stored
 
@@ -44,8 +48,11 @@ No KYC. Emergency numbers can't be called.
 - **BTCPay Server**, the operator's crypto payment server: the payment, a random id and your IP
   while you pay. On-chain BTC payments are public.
 - **The people you call**: a shared caller ID, or no number.
+- **The other person on a free call**: your voice, never your IP. The operator's relay sees both
+  IPs during the call and keeps no logs; the audio is encrypted end to end, so it can't listen.
 - **The operator** and their host: they could run changed code or read what the server holds. Open
-  code shows what Voko does, not what a given server runs.
+  code shows what Voko does, not what a given server runs. [Checking a site](docs/verify.md) helps
+  with the part your browser gets.
 
 Details, including what a court or police order could get from each: [docs/privacy.md](docs/privacy.md).
 
@@ -60,6 +67,7 @@ Details, including what a court or police order could get from each: [docs/priva
 - `apps/web/src/lib/phone-line.ts`: the browser's receive-only Telnyx login. No call reports, audio
   only through Telnyx's relay (your local network addresses aren't sent), no reconnect ids kept
   between calls.
+- [docs/verify.md](docs/verify.md): check that a running site sends exactly the files of a release.
 - `e2e/privacy.mjs`: loads a Voko server's pages, signs up, and fails on any request to another
   site, a CSP violation, a missing security header or a weak session cookie. Run it with
   `pnpm e2e https://voko.example` after `pnpm install` and `pnpm exec playwright install chromium`.

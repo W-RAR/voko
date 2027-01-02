@@ -32,8 +32,11 @@ police order. It describes the code in this repository; a given server could run
 | Daily totals of money in and out (no account) | Database | Kept, for tax records |
 | A live call: the account, the number, its country, price, caller ID, Telnyx's ids for the call, times | Memory | The number until it's dialed; the rest until 10 minutes after the call (up to 5 hours if Telnyx is slow to confirm the end) |
 | Accounts under the card limit: what they spent on calls today (one number) | Memory | Until the day ends, or a restart |
+| Free calls: each link's random id, and a hash of a proof derived from its password if it has one; while someone is there, a random token per person and the sealed messages on their way between the browsers | Memory | 24 hours after the link is made, or a restart |
+| Support messages: the text, the sender's email address and account reference if they gave them | The operator's mailbox; never on the server | Until the operator deletes them |
 | Rate limits: a hash of the IP address, keyed with a random key; per account, a count of top-ups started | Memory | The key is replaced every hour; the counts stay until newer ones push them out, or a restart |
 | Error logs, scrubbed of IP addresses, numbers, words, tokens and call ids | Server disk | Rotated, at most 30 MB per service |
+| Error emails: what failed and how often; no account, call, address, time or error text | The operator's mailbox | Until the operator deletes them |
 | Crypto invoices: amount, time, a random payment id, the transactions that paid it | BTCPay Server's database | Until the operator deletes them |
 
 Deleting your account removes its row, sessions and pending payments at once. Deleted rows can
@@ -49,6 +52,14 @@ as those are kept (the Privacy page states how long).
   have no VPN; the answer isn't kept.
 - Call history: nothing about calls is written to disk.
 - Call audio. It never passes through the Voko server: it goes between your browser and Telnyx.
+  Free calls pass through the operator's relay, encrypted end to end with keys it never sees. They
+  carry no loudness, and Chromium browsers send packets of one size, so the relay can't tell when
+  someone speaks (`harden` in `apps/web/src/lib/talk.ts`).
+- A link's password. The browser mixes it with the link's random key and sends only a proof, which
+  can't be used to guess the password without that key (`unlock` in the same file).
+- Who made or joined a free call. Making a link takes an account, but the server notes only
+  how many links each account made, in memory, for an hour. The relay keeps no logs, and the server keeps no record once the
+  link is gone.
 - Card details. Stripe's page takes them. Stripe's notice to the server includes your email, and
   can include the name and billing address you entered; the server doesn't store or log them.
 - Your microphone's name. The browser would send it to Telnyx with each call; the call page
@@ -67,6 +78,8 @@ Whoever runs the server can read everything in the table above while it's there.
 - **The phone carrier's records.** Telnyx's portal shows the operator every call: number, caller
   ID, time, duration. It doesn't show the account; the server's memory links a call to an account
   only while it's live and up to 10 minutes after (5 hours at most).
+- **Free calls in progress.** Which links have someone in them, and, on the relay, the IP
+  addresses connected to it right now. Not what is said, and nothing once the call ends.
 - **Payments.** BTCPay shows every crypto payment. Stripe's dashboard shows card payments with the
   payer's email and the card's brand, last digits and country. Either is tied to an account only
   while the payment row exists (about an hour after the credit), or by matching the day.

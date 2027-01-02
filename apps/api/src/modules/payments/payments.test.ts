@@ -11,7 +11,7 @@ import { deleteAccountData } from '../account/accounts.ts';
 import { applyPaymentEvent, checkPendingPayments } from './service.ts';
 
 const ONION = 'http://exampleonionsiteaddress.onion';
-const btcpay = fakeBtcpay({ onionUrl: 'http://btcpayonionaddress.onion' });
+const btcpay = fakeBtcpay({ onionUrl: 'http://btcpayonionaddress.onion', address: 'bc1qexampleaddress' });
 const stripe = fakeStripe();
 let t: TestDatabase;
 let app: FastifyInstance;
@@ -148,6 +148,27 @@ describe('starting a top-up', () => {
     expect(await code('stripe', '200')).toEqual([201, undefined]);
   });
 
+  it('asks a higher minimum for other coins', async () => {
+    const swaps = await buildTestApp(t.db, {
+      config: { TOPUP_MIN_USD: '5', BTCPAY_ALTCOINS: 'true', BTCPAY_ALTCOINS_MIN_USD: '20' },
+      payments: [btcpay.provider],
+    });
+    const { cookie } = await signedUp();
+    const code = async (coin: string, amountUsd: string) =>
+      (
+        await swaps.app.inject({
+          method: 'POST',
+          url: '/api/topups',
+          headers: { origin: ORIGIN, cookie },
+          payload: { provider: 'btcpay', coin, amountUsd },
+        })
+      ).statusCode;
+    expect(await code('other', '19.99')).toBe(400);
+    expect(await code('other', '20')).toBe(201);
+    expect(await code('bitcoin', '5')).toBe(201);
+    await swaps.app.close();
+  });
+
   it('takes a coin only for BTCPay, and only one the store offers', async () => {
     const { cookie } = await signedUp();
     const code = async (provider: string, coin: string) => {
@@ -197,6 +218,47 @@ describe('starting a top-up', () => {
       headers: { cookie: other.cookie },
     });
     expect(foreign.statusCode).toBe(404);
+  });
+
+  it('tells only the owner what has arrived, and lists top-ups on their way', async () => {
+    const user = await signedUp();
+    const get = async (url: string, cookie = user.cookie) =>
+      (await app.inject({ method: 'GET', url, headers: { cookie } })).json<{
+        status: string;
+        progress: string | null;
+        topups: Array<{ id: string; progress: string | null }>;
+      }>();
+    const invoice = (id: string, changes: object) => {
+      Object.assign(btcpay.invoices.get(id) ?? {}, changes);
+    };
+    const waiting = await started(user.cookie, 'btcpay', '20');
+    expect(await get(`/api/topups/${waiting.id}`)).toMatchObject({ status: 'pending', progress: null });
+    expect((await get('/api/topups')).topups.map((p) => p.id)).toEqual([waiting.id]);
+    const paid = await started(user.cookie, 'btcpay', '20');
+    invoice(paid.externalId, { status: 'Processing' });
+    const asked = btcpay.requests.length;
+    expect(await get(`/api/topups/${paid.id}`)).toMatchObject({ status: 'pending', progress: 'received' });
+    await get(`/api/topups/${paid.id}`);
+    expect(btcpay.requests.length).toBe(asked + 1);
+
+    const gone = await started(user.cookie, 'btcpay', '20');
+    const late = await started(user.cookie, 'btcpay', '20');
+    invoice(late.externalId, { status: 'Expired', additionalStatus: 'PaidLate' });
+    await t.db
+      .update(payments)
+      .set({ status: 'expired' })
+      .where(inArray(payments.id, [gone.id, late.id]));
+    const { topups } = await get('/api/topups');
+    expect(topups.map((p) => [p.id, p.progress])).toEqual([
+      [late.id, 'late'],
+      [paid.id, 'received'],
+    ]);
+    expect(JSON.stringify(topups)).not.toContain(late.externalId);
+    expect((await get('/api/topups', (await signedUp()).cookie)).topups).toEqual([]);
+
+    const down = await started(user.cookie, 'btcpay', '20');
+    btcpay.fetch.mockImplementationOnce(() => Promise.reject(new Error('down')));
+    expect(await get(`/api/topups/${down.id}`)).toMatchObject({ status: 'pending', progress: null });
   });
 
   it('brings onion visitors back to the onion site, through the onion checkout', async () => {
@@ -382,7 +444,9 @@ describe('BTCPay webhooks', () => {
       .where(inArray(payments.id, [paid.id, unpaid.id]));
 
     const warn = vi.fn();
-    expect(await checkPendingPayments(t.db, [btcpay.provider, stripe.provider], { warn })).toBe(1);
+    expect(await checkPendingPayments(t.db, [btcpay.provider, stripe.provider], { error: warn, warn })).toBe(
+      1,
+    );
     expect(await payment(paid.id)).toMatchObject({ status: 'settled' });
     expect(await payment(unpaid.id)).toMatchObject({ status: 'expired' });
     // Its webhooks may still be on their way.
@@ -390,7 +454,7 @@ describe('BTCPay webhooks', () => {
     expect((await account(user.id)).balanceMicros).toBe(10_000_000);
     expect(warn).not.toHaveBeenCalled();
     // Nothing left to do the next time.
-    expect(await checkPendingPayments(t.db, [btcpay.provider], { warn })).toBe(0);
+    expect(await checkPendingPayments(t.db, [btcpay.provider], { error: warn, warn })).toBe(0);
   });
 
   it('keeps asking about expired and invalid top-ups, so one settled later is still credited', async () => {
@@ -404,12 +468,12 @@ describe('BTCPay webhooks', () => {
       .set({ createdAt: new Date(Date.now() - 60 * 60_000) })
       .where(inArray(payments.id, [expired.id, invalid.id]));
     const warn = vi.fn();
-    expect(await checkPendingPayments(t.db, [btcpay.provider], { warn })).toBe(0);
+    expect(await checkPendingPayments(t.db, [btcpay.provider], { error: warn, warn })).toBe(0);
 
     // Paid late or marked settled by the operator, and the webhooks were missed.
     settleInvoice(expired.externalId);
     settleInvoice(invalid.externalId);
-    expect(await checkPendingPayments(t.db, [btcpay.provider], { warn })).toBe(2);
+    expect(await checkPendingPayments(t.db, [btcpay.provider], { error: warn, warn })).toBe(2);
     expect(await payment(expired.id)).toMatchObject({ status: 'settled' });
     expect(await payment(invalid.id)).toMatchObject({ status: 'settled' });
     expect((await account(user.id)).balanceMicros).toBe(30_000_000);
@@ -439,7 +503,7 @@ describe('BTCPay webhooks', () => {
     );
     const warn = vi.fn();
     try {
-      expect(await checkPendingPayments(t.db, [btcpay.provider], { warn })).toBe(1);
+      expect(await checkPendingPayments(t.db, [btcpay.provider], { error: warn, warn })).toBe(1);
     } finally {
       if (answer) btcpay.fetch.mockImplementation(answer);
     }

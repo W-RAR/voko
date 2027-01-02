@@ -94,6 +94,10 @@ export function VpnWarning() {
           </a>
           , then check again. A browser extension isn’t enough.
         </p>
+        <p>
+          <strong>No VPN?</strong> Public Wi-Fi is better than your own: the record then shows the Wi-Fi’s IP
+          address, not yours. It can still show where you were. Both together is best.
+        </p>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"

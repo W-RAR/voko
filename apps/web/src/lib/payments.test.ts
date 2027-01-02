@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capPreview, choiceText, cryptoWords, payChoices, paymentWords } from './payments.ts';
+import { capPreview, choiceText, minimumFor, cryptoWords, payChoices, paymentWords } from './payments.ts';
 
 const RULES = {
   cardMicros: 15_000_000,
@@ -68,6 +68,14 @@ describe('paymentWords', () => {
     const swaps = choiceText({ method: { ...plain, altcoins: true }, coin: 'other' }).detail;
     expect(swaps).toMatch(/Trocador/);
     expect(swaps).not.toMatch(/Monero/);
+  });
+
+  it('asks more for other coins only', () => {
+    const method = { id: 'btcpay', kind: 'crypto', altcoins: true, altcoinsMinMicros: 20_000_000 } as const;
+    expect(minimumFor({ method, coin: 'other' }, 5_000_000)).toBe(20_000_000);
+    expect(minimumFor({ method, coin: 'other' }, 50_000_000)).toBe(50_000_000);
+    expect(minimumFor({ method, coin: 'bitcoin' }, 5_000_000)).toBe(5_000_000);
+    expect(choiceText({ method, coin: 'other' }).detail).toMatch(/from \$20/);
   });
 });
 

@@ -61,6 +61,14 @@ export type TelephonyEvent =
   | (EventBase & { type: 'incoming' })
   | (EventBase & { type: 'speak_ended' });
 
+/** What the carrier lets our calls reach. */
+export interface DestinationLimits {
+  /** Alpha-2 country codes. */
+  countries: Set<string>;
+  /** Null for no limit. */
+  maxCostMicrosPerMin: number | null;
+}
+
 export interface TelephonyProvider {
   /**
    * Problems with the account setup; empty when safe. A browser login that can place calls itself
@@ -68,6 +76,7 @@ export interface TelephonyProvider {
    */
   checkSetup(): Promise<string[]>;
   callerNumbers(): Promise<string[]>;
+  destinationLimits(): Promise<DestinationLimits>;
   createCredential(name: string, ttlSecs: number): Promise<Credential>;
   /** Succeeds when the credential is already gone. */
   deleteCredential(id: string): Promise<void>;

@@ -155,7 +155,11 @@ interface RequestLike {
 }
 
 /** Only the route pattern is logged, never the URL. */
-export function loggerOptions(level: string, stream?: Writable): FastifyServerOptions['logger'] {
+export function loggerOptions(
+  level: string,
+  stream?: Writable,
+  onLine?: (line: string) => void,
+): FastifyServerOptions['logger'] {
   return {
     level,
     timestamp: () => `,"time":"${new Date().toISOString()}"`,
@@ -187,7 +191,13 @@ export function loggerOptions(level: string, stream?: Writable): FastifyServerOp
       ],
       censor: '[redacted]',
     },
-    hooks: { streamWrite: scrubLine },
+    hooks: {
+      streamWrite: (line) => {
+        const scrubbed = scrubLine(line);
+        onLine?.(scrubbed);
+        return scrubbed;
+      },
+    },
     ...(stream ? { stream } : {}),
   };
 }

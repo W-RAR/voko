@@ -1,5 +1,5 @@
 import { formatUsd, parseUsd } from '@app/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Config } from '../../config.ts';
@@ -13,6 +13,7 @@ import {
   WebhookClockError,
   WebhookSignatureError,
   type PaymentProvider,
+  type Progress,
 } from '../../providers/payments/types.ts';
 import { applyPaymentEvent, startTopup } from './service.ts';
 
@@ -21,6 +22,8 @@ const TopupBody = z.object({
   coin: z.enum(['monero', 'bitcoin', 'other']).optional(),
   amountUsd: z.string().max(20),
 });
+
+const PROGRESS_MS = 4_000;
 
 export function registerPaymentRoutes(
   app: FastifyInstance,
@@ -79,6 +82,13 @@ export function registerPaymentRoutes(
       if (!provider || !coinOffered)
         throw new HttpError(400, 'method_unavailable', 'That payment method isn’t available.');
       const amountMicros = amountOf(body.amountUsd);
+      if (body.coin === 'other' && amountMicros < config.BTCPAY_ALTCOINS_MIN_USD) {
+        throw new HttpError(
+          400,
+          'invalid_amount',
+          `Other coins need at least ${formatUsd(config.BTCPAY_ALTCOINS_MIN_USD)}.`,
+        );
+      }
       const accountId = sessionOf(request).accountId;
       const [account] = await db
         .select({ status: accounts.status })
@@ -114,12 +124,60 @@ export function registerPaymentRoutes(
     },
   );
 
+  // In memory for a few seconds, so a page that polls doesn't pass every request on to the provider.
+  const seen = new Map<string, { at: number; progress: Promise<Progress | null> }>();
+  const progressOf = (payment: { provider: string; externalId: string; status: string }) => {
+    const provider = providers.find((p) => p.id === payment.provider);
+    if (!provider?.progress || (payment.status !== 'pending' && payment.status !== 'expired')) return null;
+    const now = Date.now();
+    for (const [key, { at }] of seen) if (now - at > PROGRESS_MS) seen.delete(key);
+    let entry = seen.get(payment.externalId);
+    if (!entry) {
+      // Only what the visitor sees: a provider that doesn't answer must not break the page.
+      entry = { at: now, progress: provider.progress(payment.externalId).catch(() => null) };
+      seen.set(payment.externalId, entry);
+    }
+    return entry.progress;
+  };
+
+  /**
+   * The way back to the tracker: top-ups with money on its way, and the latest one even if unpaid (a
+   * swap can still be running). Older unpaid ones are abandoned checkouts.
+   */
+  app.get('/api/topups', { preHandler: guard }, async (request) => {
+    const rows = await db
+      .select({
+        id: payments.id,
+        provider: payments.provider,
+        externalId: payments.externalId,
+        amountMicros: payments.amountMicros,
+        status: payments.status,
+      })
+      .from(payments)
+      .where(
+        and(
+          eq(payments.accountId, sessionOf(request).accountId),
+          inArray(payments.status, ['pending', 'expired', 'settled']),
+        ),
+      )
+      .orderBy(desc(payments.createdAt))
+      .limit(10);
+    const topups = await Promise.all(
+      rows.map(async ({ externalId, ...row }) => ({
+        ...row,
+        progress: await progressOf({ ...row, externalId }),
+      })),
+    );
+    return { topups: topups.filter((t, i) => t.progress !== null || (i === 0 && t.status === 'pending')) };
+  });
+
   app.get('/api/topups/:id', { preHandler: guard }, async (request) => {
     const { id } = parseWith(z.object({ id: z.uuid() }), request.params);
     const [payment] = await db
       .select({
         id: payments.id,
         provider: payments.provider,
+        externalId: payments.externalId,
         amountMicros: payments.amountMicros,
         status: payments.status,
         createdAt: payments.createdAt,
@@ -128,7 +186,8 @@ export function registerPaymentRoutes(
       .from(payments)
       .where(and(eq(payments.id, id), eq(payments.accountId, sessionOf(request).accountId)));
     if (!payment) throw new HttpError(404, 'not_found', 'No such top-up.');
-    return payment;
+    const { externalId, ...shown } = payment;
+    return { ...shown, progress: await progressOf({ ...shown, externalId }) };
   });
 
   // Webhooks: no cookies, origin check or rate limit. The signature over the raw body is their only
@@ -157,9 +216,9 @@ export function registerPaymentRoutes(
           const outcome = await applyPaymentEvent(db, provider, event);
           const fields = { provider: provider.id, event: event.type, outcome };
           if (outcome === 'mismatch')
-            request.log.warn(fields, 'payment does not match its checkout; not credited');
+            request.log.error(fields, 'payment does not match its checkout; not credited');
           else if (outcome === 'orphaned')
-            request.log.warn(
+            request.log.error(
               fields,
               'a top-up was paid after it was deleted; counted as unclaimed, see the provider',
             );

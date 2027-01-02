@@ -529,7 +529,15 @@ function Dialer({ flow }: { flow: Flow }) {
       {flow.error ? (
         <p className="flex gap-2.5 text-alarm" role="alert">
           <AlertIcon className="mt-1 shrink-0" />
-          <span>{flow.error}</span>
+          <span>
+            {flow.error}
+            {site.support ? (
+              <>
+                {' '}
+                <Link href="/support">Contact support</Link>
+              </>
+            ) : null}
+          </span>
         </p>
       ) : null}
     </form>
@@ -538,6 +546,7 @@ function Dialer({ flow }: { flow: Flow }) {
 
 function CallScreen({ flow }: { flow: Flow }) {
   const { call, record, phase, talkingSince } = flow;
+  const { support } = useSite();
   const now = useClock(phase === 'talking');
   const [keypad, setKeypad] = useState(false);
   const [pressed, setPressed] = useState('');
@@ -610,6 +619,11 @@ function CallScreen({ flow }: { flow: Flow }) {
           <Link href="/account" className="btn btn-quiet">
             Your balance
           </Link>
+          {support && !answered && record?.status !== 'cancelled' ? (
+            <p className="w-full text-sm">
+              Didn’t work? <Link href="/support">Contact support</Link>
+            </p>
+          ) : null}
         </div>
       ) : (
         <>

@@ -128,9 +128,9 @@ export default function HowItWorks() {
           </p>
           <p className="text-muted">
             The phone network sees your IP address from the moment you enter a number. Use a VPN app for your
-            whole device, such as <a href="https://mullvad.net">Mullvad VPN</a>.{' '}
-            <a href="https://www.torproject.org">Tor Browser</a> works for signing up and adding credit, but
-            not for calls.
+            whole device, such as <a href="https://mullvad.net">Mullvad VPN</a>. With public Wi-Fi as well,
+            even better. <a href="https://www.torproject.org">Tor Browser</a> works for signing up and adding
+            credit, but not for calls.
           </p>
         </Step>
       </ol>

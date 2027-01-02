@@ -8,6 +8,8 @@ export interface PaymentMethod {
   monero?: boolean;
   lightning?: boolean;
   altcoins?: boolean;
+  /** The smallest top-up in other coins. */
+  altcoinsMinMicros?: number;
 }
 
 export interface SiteConfig {
@@ -34,6 +36,8 @@ export interface SiteConfig {
     emergencyNumbers: string[];
     callerCountries: string[];
   };
+  freeCalls: boolean;
+  support: false | 'plain' | 'encrypted';
 }
 
 /** Shown until /api/config answers. */
@@ -66,6 +70,8 @@ const FALLBACK: SiteConfig = {
     cardRiskDays: 120,
   },
   calls: { enabled: false, callerIdWithheld: false, emergencyNumbers: [], callerCountries: [] },
+  freeCalls: false,
+  support: false,
 };
 
 export type Site = SiteConfig & { loaded: boolean };

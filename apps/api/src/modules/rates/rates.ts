@@ -4,6 +4,7 @@ import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Config } from '../../config.ts';
 import type { Db, Executor } from '../../db/client.ts';
 import { appMeta, rates } from '../../db/schema.ts';
+import type { DestinationLimits } from '../../providers/telephony/types.ts';
 import type { RateInput } from './deck.ts';
 
 export type Rate = typeof rates.$inferSelect;
@@ -39,6 +40,17 @@ export function priceRate(rate: Rate, config: Config): PricedRate {
     priceMicrosPerMin: sellPricePerMin(rate.costMicrosPerMin, priceRule(config)),
     increments: effectiveIncrements(rate, defaultIncrements(config)),
   };
+}
+
+/** Whether the carrier dials it; null limits (unknown or no carrier) allow everything. */
+export function reachable(
+  limits: DestinationLimits | null,
+  country: string | null,
+  costMicros: number,
+): boolean {
+  if (!limits) return true;
+  if (country === null || !limits.countries.has(country)) return false;
+  return limits.maxCostMicrosPerMin === null || costMicros <= limits.maxCostMicrosPerMin;
 }
 
 /** Our numbers (E.164, JSON) the rate table was priced for. */

@@ -133,6 +133,8 @@ const baseSchema = z.object({
   BTCPAY_LIGHTNING: z.stringbool().default(false),
   /** The store takes other coins through the Trocador plugin: the top-up page warns about the swap. */
   BTCPAY_ALTCOINS: z.stringbool().default(false),
+  /** Exchanges refuse small swaps, so other coins have their own minimum. */
+  BTCPAY_ALTCOINS_MIN_USD: usd('20'),
   STRIPE_ENABLED: z.stringbool().default(false),
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
@@ -205,6 +207,26 @@ const baseSchema = z.object({
     .transform(list)
     .pipe(z.array(z.url({ protocol: /^https$/, error: 'must be https URLs' }))),
   EMERGENCY_NUMBERS_FILE: z.string().default(repoFile('config/emergency-numbers.txt')),
+
+  // Support form: each message goes out as one email and isn't stored. Off without SUPPORT_TO.
+  SUPPORT_TO: z.email().optional(),
+  SUPPORT_FROM: z.email().optional(),
+  SUPPORT_PGP_KEY: z.string().min(1).optional(),
+  SUPPORT_MAX_PER_DAY: z.coerce.number().int().min(1).default(50),
+  RATE_LIMIT_SUPPORT_PER_HOUR: z.coerce.number().int().min(1).default(5),
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+
+  // Free calls between browsers, relayed by a TURN server (coturn). Off unless both are set.
+  TURN_URLS: z
+    .string()
+    .default('')
+    .transform(list)
+    .pipe(z.array(z.string().regex(/^turns?:[^\s]+$/, 'must be turn: or turns: URLs'))),
+  TURN_SECRET: z.string().min(32, 'must be at least 32 characters (openssl rand -hex 32)').optional(),
+  RATE_LIMIT_FREE_CALLS_PER_HOUR: z.coerce.number().int().min(1).default(20),
 });
 
 const schema = baseSchema.superRefine((c, ctx) => {
@@ -260,8 +282,34 @@ const schema = baseSchema.superRefine((c, ctx) => {
       message: 'is a test-mode key; production needs a live key (sk_live_… or rk_live_…)',
     });
   }
+  if (c.SUPPORT_TO) {
+    for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD'] as const) {
+      if (c[key] === undefined)
+        ctx.addIssue({ code: 'custom', path: [key], message: 'is required when SUPPORT_TO is set' });
+    }
+    if (!c.SUPPORT_FROM && !z.email().safeParse(c.SMTP_USER).success)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SUPPORT_FROM'],
+        message: 'is required when SMTP_USER isn’t an email address',
+      });
+  }
+  if ((c.TURN_SECRET === undefined) !== (c.TURN_URLS.length === 0)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [c.TURN_SECRET === undefined ? 'TURN_SECRET' : 'TURN_URLS'],
+      message: 'is required for free calls (set both TURN_URLS and TURN_SECRET, or neither)',
+    });
+  }
   if (c.TOPUP_MIN_USD > c.TOPUP_MAX_USD) {
     ctx.addIssue({ code: 'custom', path: ['TOPUP_MIN_USD'], message: 'is larger than TOPUP_MAX_USD' });
+  }
+  if (c.BTCPAY_ALTCOINS && c.BTCPAY_ALTCOINS_MIN_USD > c.TOPUP_MAX_USD) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['BTCPAY_ALTCOINS_MIN_USD'],
+      message: 'is larger than TOPUP_MAX_USD',
+    });
   }
   if (c.TOPUP_MIN_USD < 500_000) {
     ctx.addIssue({

@@ -802,6 +802,29 @@ describe('setup details', () => {
     expect(listed.json<{ rates: Array<{ prefix: string }> }>().rates.map((r) => r.prefix)).toEqual(['44']);
   });
 
+  it('offers and calls only what the carrier’s outbound voice profile allows', async () => {
+    const h = await harness();
+    h.api.profile.whitelisted_destinations = ['GB'];
+    h.api.profile.max_destination_rate = 0.01;
+    const { cookie } = await caller(h, { usd: '5' });
+    const code = async (to: string) =>
+      (await post(h, cookie, '/api/calls', { to })).json<{ error?: { code: string } }>().error?.code;
+    expect(await code('+12125550100')).toBe('no_rate'); // US: not allowed
+    expect(await code(UK_MOBILE)).toBe('no_rate'); // $0.02/min, above the profile's $0.01
+    expect(h.api.created()).toHaveLength(0);
+    const countries = await h.app.inject({ method: 'GET', url: '/api/rates/countries' });
+    expect(
+      countries.json<{ countries: Array<{ country: string }> }>().countries.map((c) => c.country),
+    ).toEqual(['GB']);
+    const listed = await h.app.inject({ method: 'GET', url: '/api/rates?country=GB' });
+    expect(listed.json<{ rates: Array<{ prefix: string }> }>().rates.map((r) => r.prefix)).toEqual(['44']);
+    expect((await h.app.inject({ method: 'GET', url: '/api/rates?country=US' })).json()).toEqual({
+      country: 'US',
+      rates: [],
+    });
+    expect(await code(UK_FIXED)).toBeUndefined();
+  });
+
   it('warns at startup when the rates are old', async () => {
     await t.db.update(rates).set({ importedAt: new Date(Date.now() - 40 * 86_400_000) });
     try {

@@ -1,5 +1,6 @@
 import { dailyCap, newAccountUntil, type CapRules } from '@app/shared';
 import type { Account } from './auth.tsx';
+import { dollars } from './format.ts';
 import type { PaymentMethod } from './site.tsx';
 
 /** "Monero, Bitcoin or Lightning", for the coins the BTCPay store takes. */
@@ -12,6 +13,15 @@ export function cryptoWords(method: PaymentMethod | undefined, last: 'or' | 'and
   ].filter((word): word is string => Boolean(word));
   const end = words.pop();
   return words.length ? `${words.join(', ')} ${last} ${end}` : 'Bitcoin';
+}
+
+export interface Topup {
+  id: string;
+  provider: PaymentMethod['id'];
+  amountMicros: number;
+  status: 'pending' | 'settled' | 'expired' | 'failed';
+  /** What has arrived so far; "late" came after the payment expired. */
+  progress: 'received' | 'partial' | 'late' | null;
 }
 
 export type Coin = 'monero' | 'bitcoin' | 'other';
@@ -34,6 +44,11 @@ export function payChoices(methods: readonly PaymentMethod[]): PayChoice[] {
   });
 }
 
+/** The smallest amount for this choice: exchanges refuse small swaps. */
+export function minimumFor(choice: PayChoice | undefined, minMicros: number): number {
+  return choice?.coin === 'other' ? Math.max(minMicros, choice.method.altcoinsMinMicros ?? 0) : minMicros;
+}
+
 export function choiceText({ method, coin }: PayChoice): { label: string; detail: string } {
   switch (coin) {
     case 'monero':
@@ -51,7 +66,7 @@ export function choiceText({ method, coin }: PayChoice): { label: string; detail
     case 'other':
       return {
         label: 'Other coins',
-        detail: `ETH, USDT, SOL and more. Trocador, an outside exchange, swaps them to Bitcoin and can check or hold a payment${method.monero ? ', so Monero is the better choice' : ''}. It doesn’t bring you back here; the credit appears by itself, usually within 30 minutes.`,
+        detail: `ETH, USDT, SOL and more${method.altcoinsMinMicros ? `, from ${dollars(method.altcoinsMinMicros)}` : ''}. Trocador, an outside exchange, swaps them to Bitcoin and can check or hold a payment${method.monero ? ', so Monero is the better choice' : ''}. It doesn’t bring you back here: follow the payment on your account page. Usually within 30 minutes.`,
       };
     default:
       return methodText(method);

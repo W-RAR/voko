@@ -7,6 +7,7 @@ import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
 import { HttpError, registerErrorHandler } from './http/errors.ts';
 import { registerOriginCheck } from './http/origin.ts';
+import { createAlerts } from './alerts.ts';
 import { loggerOptions } from './logger.ts';
 import { registerAccountRoutes } from './modules/account/routes.ts';
 import { createAltcha, type Altcha } from './modules/auth/altcha.ts';
@@ -16,6 +17,9 @@ import { createCallService, type CallService } from './modules/calls/service.ts'
 import { registerPaymentRoutes } from './modules/payments/routes.ts';
 import type { NumberLists } from './modules/rates/lists.ts';
 import { registerPublicRoutes } from './modules/rates/routes.ts';
+import { createSupportMailer, type SupportMailer } from './modules/support/mailer.ts';
+import { registerSupportRoutes } from './modules/support/routes.ts';
+import { freeCallsOn, registerTalkRoutes } from './modules/talk/routes.ts';
 import { paymentProviders } from './providers/payments/index.ts';
 import type { PaymentProvider } from './providers/payments/types.ts';
 import { createVpnCheck, registerVpnRoutes, type VpnCheck } from './modules/vpn/vpn.ts';
@@ -43,12 +47,15 @@ export interface AppDeps {
   /** null: calls off. */
   telephony?: TelephonyProvider | null;
   vpn?: VpnCheck;
+  support?: SupportMailer;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const { config, db, logStream } = deps;
+  const mailer = deps.support ?? (await createSupportMailer(config));
+  const alerts = mailer ? createAlerts((text) => mailer.alert(text)) : null;
   const app = Fastify({
-    logger: loggerOptions(config.LOG_LEVEL, logStream),
+    logger: loggerOptions(config.LOG_LEVEL, logStream, alerts?.onLine),
     trustProxy: config.TRUST_PROXY,
     genReqId: () => randomUUID(),
     requestIdHeader: false,
@@ -82,6 +89,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
   });
 
+  if (alerts) app.addHook('onClose', () => alerts.flush());
+
   app.decorateRequest('session', null);
   await app.register(cookie);
   await app.register(rateLimit, {
@@ -113,12 +122,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('payments', providers);
   const vpn = deps.vpn ?? createVpnCheck(config.VPN_LISTS);
   app.decorate('vpn', vpn);
-  registerAuthRoutes(app, {
-    db,
-    config,
-    altcha: deps.altcha ?? createAltcha({ cost: config.ALTCHA_COST }),
-    calls,
-  });
+  const altcha = deps.altcha ?? createAltcha({ cost: config.ALTCHA_COST });
+  registerAuthRoutes(app, { db, config, altcha, calls });
   registerAccountRoutes(app, { db, config, calls });
   registerPublicRoutes(app, {
     db,
@@ -127,10 +132,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     providers,
     callsEnabled: calls.enabled,
     callerCountries: calls.callerCountries,
+    destinationLimits: calls.destinationLimits,
+    freeCalls: freeCallsOn(config),
   });
   registerPaymentRoutes(app, { db, config, providers });
   registerCallRoutes(app, { db, service: calls, telephony });
   registerVpnRoutes(app, { db, vpn });
+  registerSupportRoutes(app, { config, db, altcha, mailer });
+  registerTalkRoutes(app, { config, db });
 
   return app;
 }

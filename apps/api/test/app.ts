@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
 import type { Db } from '../src/db/client.ts';
 import type { Altcha } from '../src/modules/auth/altcha.ts';
+import type { SupportMailer } from '../src/modules/support/mailer.ts';
 import { createVpnCheck, type VpnCheck } from '../src/modules/vpn/vpn.ts';
 import type { PaymentProvider } from '../src/providers/payments/types.ts';
 import type { TelephonyProvider } from '../src/providers/telephony/types.ts';
@@ -26,6 +27,8 @@ export async function buildTestApp(
     telephony?: TelephonyProvider;
     /** VPN lists; none loaded unless given. */
     vpn?: VpnCheck;
+    /** Where support messages go; off unless given. */
+    support?: SupportMailer;
     /** Extra routes to register before the app boots. */
     routes?: (app: FastifyInstance) => void;
   } = {},
@@ -40,6 +43,7 @@ export async function buildTestApp(
     payments: options.payments ?? [],
     telephony: options.telephony ?? null,
     vpn: options.vpn ?? createVpnCheck([]),
+    ...(options.support ? { support: options.support } : {}),
   });
   options.routes?.(app);
   await app.ready();

@@ -18,11 +18,23 @@ import type { Db, Executor } from '../../db/client.ts';
 import { accounts } from '../../db/schema.ts';
 import { HttpError } from '../../http/errors.ts';
 import { errorText } from '../../logger.ts';
-import type { TelephonyEvent, TelephonyProvider } from '../../providers/telephony/types.ts';
+import type {
+  DestinationLimits,
+  TelephonyEvent,
+  TelephonyProvider,
+} from '../../providers/telephony/types.ts';
 import { capRules } from '../account/caps.ts';
 import { AccountNotFoundError, changeBalance, lockAccount } from '../balance/balance.ts';
 import type { NumberLists } from '../rates/lists.ts';
-import { findRates, priceRate, rateTable, staleDays, staleWarning, type RateTable } from '../rates/rates.ts';
+import {
+  findRates,
+  priceRate,
+  rateTable,
+  reachable,
+  staleDays,
+  staleWarning,
+  type RateTable,
+} from '../rates/rates.ts';
 
 type Status = 'connecting' | 'dialing' | 'answered' | 'ending' | 'completed' | 'failed' | 'cancelled';
 type Outcome = 'completed' | 'failed' | 'cancelled';
@@ -77,6 +89,8 @@ const MAX_PREPARED_PER_ACCOUNT = 2;
 /** Causes that mean the destination answered, even if its answer event hasn't arrived. */
 const ANSWERED_CAUSES = new Set(['normal_clearing', 'time_limit']);
 const PENDING = 'pending';
+/** The voice profile can change in the portal at any time. */
+const LIMITS_MS = 5 * 60_000;
 
 export interface CallServiceDeps {
   db: Db;
@@ -153,6 +167,37 @@ export function createCallService(deps: CallServiceDeps) {
   ];
   const callerCountries = async (): Promise<string[]> =>
     config.CALLER_ID_MODE === 'number' ? pricedOrigins() : [];
+
+  // Until the first read works nothing is filtered: Telnyx itself refuses what it doesn't allow.
+  let limits: { at: number; value: Promise<DestinationLimits | null> } | null = null;
+  let limitsKey = '';
+  const destinationLimits = (): Promise<DestinationLimits | null> => {
+    if (!telephony) return Promise.resolve(null);
+    if (!limits || Date.now() - limits.at > LIMITS_MS) {
+      const previous = limits?.value ?? Promise.resolve(null);
+      const value = telephony.destinationLimits().then(
+        (read) => {
+          const key = [...read.countries].sort().join(',') + `/${read.maxCostMicrosPerMin}`;
+          if (key !== limitsKey) {
+            limitsKey = key;
+            if (read.countries.size)
+              log.info({ countries: read.countries.size }, 'read the carrier’s allowed destinations');
+            else
+              log.error(
+                'The Telnyx outbound voice profile allows no countries, or none is assigned to the Call Control application: every call is refused.',
+              );
+          }
+          return read;
+        },
+        (err: unknown) => {
+          log.warn({ err }, 'could not read the carrier’s allowed destinations');
+          return previous;
+        },
+      );
+      limits = { at: Date.now(), value };
+    }
+    return limits.value;
+  };
 
   const carrier = (): TelephonyProvider => {
     if (!telephony) throw new HttpError(503, 'calls_unavailable', 'Calling isn’t set up on this server.');
@@ -247,10 +292,12 @@ export function createCallService(deps: CallServiceDeps) {
     // Without numbers (no carrier) only a quote is possible, from rates for any caller.
     const callers = deps.callerNumbers.length ? await pricedCallers() : null;
     const from = callers ? [...new Set(callers.map((n) => n.country))] : [''];
+    const allowed = await destinationLimits();
     const options = from.flatMap((origin) => {
       const rate = found.get(origin);
       // Above the cap: a deck mistake or a fraud range.
       if (!rate || rate.costMicrosPerMin > config.MAX_COST_PER_MIN_USD) return [];
+      if (!reachable(allowed, parsed.country ?? rate.country, rate.costMicrosPerMin)) return [];
       const priced = priceRate(rate, config);
       return [{ origin, priced, local: origin === (parsed.country ?? priced.country) }];
     });
@@ -652,6 +699,7 @@ export function createCallService(deps: CallServiceDeps) {
   return {
     enabled: telephony !== null,
     callerCountries,
+    destinationLimits,
     finalize,
 
     async ratesProblems(): Promise<Array<{ level: 'error' | 'warn'; message: string }>> {

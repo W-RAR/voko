@@ -107,6 +107,20 @@ describe('Telnyx API', () => {
     expect(problems.join(' ')).toMatch(/outbound voice profile.*call parking.*"unrestricted"/);
   });
 
+  it('reads the countries and top rate the outbound voice profile allows', async () => {
+    const { api, telnyx } = setup();
+    Object.assign(api.profile, { whitelisted_destinations: ['us', 'GB'], max_destination_rate: 0.25 });
+    expect(await telnyx.destinationLimits()).toEqual({
+      countries: new Set(['US', 'GB']),
+      maxCostMicrosPerMin: 250_000,
+    });
+    expect(api.sent('GET', '/call_control_applications/app-1')).toHaveLength(1);
+    api.profile.enabled = false;
+    expect((await telnyx.destinationLimits()).countries.size).toBe(0);
+    api.callControlApp.outbound.outbound_voice_profile_id = null;
+    expect((await telnyx.destinationLimits()).countries.size).toBe(0);
+  });
+
   it('calls from the active numbers on the Call Control app, and needs at least one', async () => {
     const { api, telnyx } = setup();
     api.numbers.push(

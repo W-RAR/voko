@@ -6,7 +6,7 @@ export function clockWarning(provider: string, now: () => number = Date.now) {
   return (log: FastifyBaseLogger, offsetSecs: number): void => {
     if (now() - last < 60_000) return;
     last = now();
-    log.warn(
+    log.error(
       { provider, offsetSecs },
       'a correctly signed webhook was refused for its time: check the server clock (turn on time sync)',
     );

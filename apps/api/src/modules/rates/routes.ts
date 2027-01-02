@@ -6,9 +6,10 @@ import type { Config } from '../../config.ts';
 import type { Db } from '../../db/client.ts';
 import { parseWith } from '../../http/errors.ts';
 import type { PaymentProvider } from '../../providers/payments/types.ts';
+import type { DestinationLimits } from '../../providers/telephony/types.ts';
 import { capRules } from '../account/caps.ts';
 import type { NumberLists } from './lists.ts';
-import { countryRanges, priceRate, priceRule, ratesForCountry } from './rates.ts';
+import { countryRanges, priceRate, priceRule, ratesForCountry, reachable } from './rates.ts';
 
 const PUBLIC_CACHE = 'public, max-age=300';
 /** The overview reads the whole rate table, so it's worked out at most this often. */
@@ -23,6 +24,8 @@ export function registerPublicRoutes(
     providers: readonly PaymentProvider[];
     callsEnabled: boolean;
     callerCountries: () => Promise<string[]>;
+    destinationLimits: () => Promise<DestinationLimits | null>;
+    freeCalls: boolean;
   },
 ): void {
   const { db, config, lists, providers } = deps;
@@ -59,6 +62,7 @@ export function registerPublicRoutes(
                 monero: config.BTCPAY_MONERO,
                 lightning: config.BTCPAY_LIGHTNING,
                 altcoins: config.BTCPAY_ALTCOINS,
+                ...(config.BTCPAY_ALTCOINS ? { altcoinsMinMicros: config.BTCPAY_ALTCOINS_MIN_USD } : {}),
               }
             : {}),
         })),
@@ -72,6 +76,8 @@ export function registerPublicRoutes(
         // Callers pick which of these countries' numbers the people they call see.
         callerCountries: deps.callsEnabled ? await deps.callerCountries() : [],
       },
+      freeCalls: deps.freeCalls,
+      support: !config.SUPPORT_TO ? false : config.SUPPORT_PGP_KEY ? 'encrypted' : 'plain',
     };
   });
 
@@ -92,43 +98,52 @@ export function registerPublicRoutes(
 
   const countriesOverview = async (): Promise<unknown> => {
     const rule = priceRule(config);
-    return countryRanges(db, lists.blocked, config.MAX_COST_PER_MIN_USD).then((ranges) => ({
-      countries: ranges.map((r) => ({
-        country: r.country,
-        minPriceMicrosPerMin: sellPricePerMin(r.minCost, rule),
-        maxPriceMicrosPerMin: sellPricePerMin(r.maxCost, rule),
-        // The same from each country's numbers, for callers who pick one.
-        from: r.origins
-          .filter((o) => o.origin !== '')
-          .map((o) => ({
-            from: o.origin,
-            minPriceMicrosPerMin: sellPricePerMin(o.minCost, rule),
-            maxPriceMicrosPerMin: sellPricePerMin(o.maxCost, rule),
-          })),
-      })),
+    const limits = await deps.destinationLimits();
+    const maxCost = Math.min(config.MAX_COST_PER_MIN_USD, limits?.maxCostMicrosPerMin ?? Infinity);
+    return countryRanges(db, lists.blocked, maxCost).then((ranges) => ({
+      // Only countries the carrier dials.
+      countries: ranges
+        .filter((r) => reachable(limits, r.country, r.minCost))
+        .map((r) => ({
+          country: r.country,
+          minPriceMicrosPerMin: sellPricePerMin(r.minCost, rule),
+          maxPriceMicrosPerMin: sellPricePerMin(r.maxCost, rule),
+          // The same from each country's numbers, for callers who pick one.
+          from: r.origins
+            .filter((o) => o.origin !== '')
+            .map((o) => ({
+              from: o.origin,
+              minPriceMicrosPerMin: sellPricePerMin(o.minCost, rule),
+              maxPriceMicrosPerMin: sellPricePerMin(o.maxCost, rule),
+            })),
+        })),
     }));
   };
 
-  const countryRates = async (code: string): Promise<unknown> => ({
-    country: code,
-    rates: (await ratesForCountry(db, code))
-      // Blocked or over the cost cap: not advertised.
-      .filter(
-        (rate) =>
-          matchPrefix(rate.prefix, lists.blocked) === null &&
-          rate.costMicrosPerMin <= config.MAX_COST_PER_MIN_USD,
-      )
-      .map((rate) => {
-        const priced = priceRate(rate, config);
-        return {
-          prefix: priced.prefix,
-          description: priced.description,
-          priceMicrosPerMin: priced.priceMicrosPerMin,
-          minSecs: priced.increments.minSecs,
-          incrementSecs: priced.increments.incrementSecs,
-        };
-      }),
-  });
+  const countryRates = async (code: string): Promise<unknown> => {
+    const limits = await deps.destinationLimits();
+    return {
+      country: code,
+      rates: (await ratesForCountry(db, code))
+        // Blocked, over the cost cap or not dialed by the carrier: not advertised.
+        .filter(
+          (rate) =>
+            matchPrefix(rate.prefix, lists.blocked) === null &&
+            rate.costMicrosPerMin <= config.MAX_COST_PER_MIN_USD &&
+            reachable(limits, code, rate.costMicrosPerMin),
+        )
+        .map((rate) => {
+          const priced = priceRate(rate, config);
+          return {
+            prefix: priced.prefix,
+            description: priced.description,
+            priceMicrosPerMin: priced.priceMicrosPerMin,
+            minSecs: priced.increments.minSecs,
+            incrementSecs: priced.increments.incrementSecs,
+          };
+        }),
+    };
+  };
 
   app.get('/api/rates/countries', async (_request, reply) => {
     const body = await shared('', countriesOverview);

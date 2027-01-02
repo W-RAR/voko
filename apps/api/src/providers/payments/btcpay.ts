@@ -28,6 +28,8 @@ const Invoice = z.looseObject({
   status: z.string(),
   amount: z.string(),
   currency: z.string(),
+  additionalStatus: z.string().nullish(),
+  paidAmount: z.string().nullish(),
   metadata: z.looseObject({ payment_id: z.string().optional() }).nullish(),
 });
 
@@ -73,12 +75,12 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
   const api = `${options.url.replace(/\/+$/, '')}/api/v1`;
   const store = `/stores/${encodeURIComponent(options.storeId)}`;
 
-  const request = async (path: string, body?: unknown): Promise<unknown> => {
+  const request = async (path: string, body?: unknown, timeoutMs = 15_000): Promise<unknown> => {
     const response = await http(`${api}${path}`, {
       method: body === undefined ? 'GET' : 'POST',
       headers: { Authorization: `token ${options.apiKey}`, 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`BTCPay answered ${response.status}`);
@@ -188,5 +190,17 @@ export function createBtcpay(options: BtcpayOptions): PaymentProvider {
     },
 
     checkPayment: current,
+
+    // "Processing" is paid in full and waiting for confirmations:
+    // https://docs.btcpayserver.org/Users/invoices/
+    async progress(externalId) {
+      const found = await request(`${store}/invoices/${encodeURIComponent(externalId)}`, undefined, 4_000);
+      if (found === null) return null;
+      const invoice = Invoice.parse(found);
+      if (invoice.status === 'Processing' || invoice.status === 'Settled') return 'received';
+      if (invoice.additionalStatus === 'PaidLate') return 'late';
+      if (invoice.additionalStatus === 'PaidPartial' || Number(invoice.paidAmount ?? 0) > 0) return 'partial';
+      return null;
+    },
   };
 }

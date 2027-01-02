@@ -1,0 +1,27 @@
+# Every day, from outside the server: does callvoko.com send the latest release's files? A failure
+# emails the repository's owner.
+name: Verify callvoko.com
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'W-RAR/voko'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern web-files.sha256
+          gh attestation verify web-files.sha256 --repo "$GITHUB_REPOSITORY"
+          node scripts/verify-site.mjs https://callvoko.com web-files.sha256

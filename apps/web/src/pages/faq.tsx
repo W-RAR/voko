@@ -18,7 +18,7 @@ function Question({ q, children }: { q: string; children: ReactNode }) {
 }
 
 export default function Faq() {
-  const { billing, sessionDays, calls, topup } = useSite();
+  const { billing, sessionDays, calls, topup, freeCalls, sourceUrl, support } = useSite();
   return (
     <>
       <PageTitle>Questions</PageTitle>
@@ -49,6 +49,21 @@ export default function Faq() {
           </p>
           <p>We don’t record calls or keep a call history. A call is held in memory only, then deleted.</p>
         </Question>
+        <Question q="How do I know this site runs the published code?">
+          <p>
+            Every release comes with a fingerprint of each file your browser should get, made by GitHub and
+            signed into a public log. Anyone can compare this site with it.{' '}
+            {sourceUrl ? (
+              <>
+                How: docs/verify.md in the <a href={sourceUrl}>source code</a>.
+              </>
+            ) : null}
+          </p>
+          <p>
+            It makes tampering easier to catch. It can’t rule it out: a hacked server could send a different
+            page to one person only, and nobody can check what runs on the server itself.
+          </p>
+        </Question>
         <Question q="Can anyone listen to my calls?">
           <p>
             The phone network can. Your browser’s connection to it is encrypted, so your Wi-Fi and internet
@@ -57,10 +72,31 @@ export default function Faq() {
             service that calls real phones works this way.
           </p>
           <p>
-            Voko hides who is calling, not what is said. For a private conversation, you both need an
-            end-to-end encrypted app such as <a href="https://signal.org">Signal</a>.
+            Voko hides who is calling, not what is said. For a private conversation,{' '}
+            {freeCalls ? (
+              <>
+                use a <Link href="/talk">free call</Link>: browser to browser, end-to-end encrypted.
+              </>
+            ) : (
+              <>
+                you both need an end-to-end encrypted app such as <a href="https://signal.org">Signal</a>.
+              </>
+            )}
           </p>
         </Question>
+        {freeCalls ? (
+          <Question q="Are free calls really free?">
+            <p>
+              Yes. Calls between two browsers cost nothing. You need an account to make a link, but no credit,
+              and the other person needs neither. Make a link on the <Link href="/talk">free calls page</Link>{' '}
+              and send it to the other person. It works for 24 hours, and you can add a password.
+            </p>
+            <p>
+              The audio goes through our relay, encrypted end to end, so neither of you sees the other’s IP
+              address and the relay can’t listen. We keep no record of the call.
+            </p>
+          </Question>
+        ) : null}
         <Question q="What number do the people I call see?">
           <p>
             {calls.callerIdWithheld
@@ -92,8 +128,8 @@ export default function Faq() {
         </Question>
         <Question q="Does it work over Tor?">
           <p>
-            The website does: signing up and adding credit. Calls don’t, because Tor Browser turns off WebRTC,
-            which carries the audio.
+            The website does: signing up and adding credit. Calls{freeCalls ? ', free ones included,' : ''}{' '}
+            don’t, because Tor Browser turns off WebRTC, which carries the audio.
           </p>
         </Question>
         <Question q="Who can see my IP address?">
@@ -106,6 +142,10 @@ export default function Faq() {
             browser extension or split tunneling can leave the call’s audio, and your IP address with it,
             outside the VPN.
           </p>
+          <p>
+            Public Wi-Fi helps too: the phone network sees the Wi-Fi’s IP address, not yours. It can still
+            show where you were, so a VPN on public Wi-Fi is best.
+          </p>
         </Question>
         <Question q="How long do I stay logged in?">
           <p>
@@ -113,6 +153,14 @@ export default function Faq() {
             every device at once.
           </p>
         </Question>
+        {support ? (
+          <Question q="How do I contact you?">
+            <p>
+              The <Link href="/support">support page</Link>. No account or email needed, but without an email
+              address we can’t reply. Never send your passphrase.
+            </p>
+          </Question>
+        ) : null}
         <Question q="How do I delete my account?">
           <p>
             On your <Link href="/account">account page</Link>. It deletes the account and its credit at once,

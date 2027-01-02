@@ -6,6 +6,38 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.2] - 2027-01-02
+
+### Added
+
+- Free calls between two browsers, with a link. Making one takes an account but no credit; the other
+  person needs neither. End-to-end encrypted, and neither side sees the other's IP address. Needs
+  the new `turn` relay service (see `SELF_HOSTING.md`).
+- Optional passwords on free-call links. The server never sees the password, and the link stops
+  working after 20 wrong tries.
+- A payment tracker: the page after paying shows when the payment is received, confirming and
+  credited, and the account page links back to it.
+- A support form that reaches you by email, encrypted to your PGP key if you set one. Nothing is kept
+  on the server. Off until `SUPPORT_TO` is set.
+- With `SUPPORT_TO` set, the API also emails you when something fails, at most once an hour: what
+  failed and how often, nothing about who.
+- A signed fingerprint of every file the website sends, published with each release, and a script
+  that compares a running site with it ([docs/verify.md](docs/verify.md)).
+
+### Changed
+
+- In Chromium browsers, calls send audio packets of one size and no loudness, so the encrypted traffic
+  doesn't show when someone speaks.
+- The privacy page is sorted by topic, with a summary and a table of who sees what.
+- The VPN advice also covers public Wi-Fi.
+
+### Fixed
+
+- "Other coins" has its own minimum (`BTCPAY_ALTCOINS_MIN_USD`, $20 by default), shown before paying.
+  Smaller amounts used to end in an error on Trocador's page.
+- Only countries your Telnyx outbound voice profile allows are offered and priced. Calls anywhere
+  else used to fail after the browser connected.
+
 ## [0.1.1] - 2026-12-21
 
 ### Changed

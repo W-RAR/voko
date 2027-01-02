@@ -3,6 +3,7 @@
 // https://developers.telnyx.com/docs/voice/webrtc/js-sdk/
 // https://developers.telnyx.com/docs/development/webrtc/js-sdk/reference/iclientoptions
 // https://developers.telnyx.com/docs/development/webrtc/js-sdk/how-to/configure-network-firewall
+import { harden } from './talk.ts';
 import { TELNYX_ICE_SERVERS, TelnyxRTC, type Call, type INotification } from '@telnyx/webrtc';
 
 /** Telnyx's TURN relays (3478 UDP and TCP, 443 TLS). Calls use only the relay, so no STUN. */
@@ -35,7 +36,8 @@ let relayForced = false;
 /**
  * Relay only, so call setup never lists the device's addresses. The SDK skips that on calls the
  * carrier reattaches, so every peer connection on the page is forced relay-only. A split-tunnel VPN
- * can still leave the real address visible to Telnyx.
+ * can still leave the real address visible to Telnyx. Also hides when you speak from anyone watching
+ * the encrypted traffic (harden).
  */
 function relayOnly(): void {
   const Native = window.RTCPeerConnection as typeof RTCPeerConnection | undefined;
@@ -47,6 +49,16 @@ function relayOnly(): void {
     }
     override setConfiguration(config?: RTCConfiguration): void {
       super.setConfiguration({ ...config, iceTransportPolicy: 'relay' });
+    }
+    override async setRemoteDescription(description: RTCSessionDescriptionInit): Promise<void> {
+      const { type, sdp } = description;
+      if (!sdp) return super.setRemoteDescription(description);
+      try {
+        await super.setRemoteDescription({ type, sdp: harden(sdp) });
+      } catch {
+        // A call matters more than this.
+        await super.setRemoteDescription(description);
+      }
     }
   };
 }

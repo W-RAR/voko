@@ -48,8 +48,10 @@ A checklist for the operator, not a tutorial. `.env.example` explains every sett
   ID goes in `TELNYX_CREDENTIAL_CONNECTION_ID`. The API checks these settings when it starts and
   refuses to run without them.
 - **Call Control (Voice API) application:** webhook URL `https://<domain>/api/webhooks/telnyx`,
-  webhook API version 2, and an outbound voice profile that allows only the countries you offer,
-  with a daily spend limit and a channel limit. Its ID goes in `TELNYX_CALL_CONTROL_APP_ID`.
+  webhook API version 2, and an outbound voice profile with a daily spend limit and a channel
+  limit. Its allowed destinations are the countries you offer: new profiles allow only the US and
+  Canada. The site offers only those countries, and only destinations within its max destination
+  rate, read every 5 minutes. Its ID goes in `TELNYX_CALL_CONTROL_APP_ID`.
 - **Keys:** the API key goes in `TELNYX_API_KEY`, the public key for webhook signatures in
   `TELNYX_PUBLIC_KEY`. Then set `TELEPHONY_PROVIDER=telnyx`.
 - **Emergency service (E911):** keep it **off** on every number in this Telnyx account. See
@@ -139,6 +141,7 @@ docker compose exec -T api node src/cli.ts rates:import /dev/stdin < rates.csv
   (ETH, USDT and more), set `BTCPAY_ALTCOINS=true`: that option sends the visitor to
   Trocador's AnonPay page, which swaps their coins into the invoice's on-chain Bitcoin amount
   using only exchanges Trocador rates A for KYC. No BTCPay plugin is needed.
+  Exchanges refuse small swaps, so this option has its own minimum, `BTCPAY_ALTCOINS_MIN_USD`.
 - **API key** (Account > Manage account > API keys): for that store, with only
   `btcpay.store.cancreateinvoice` and `btcpay.store.canviewinvoices`. Don't leave the permissions
   empty: that can mean full access. It goes in `BTCPAY_API_KEY`.
@@ -220,6 +223,46 @@ day or more to download.
   reference they give you, then refund what it took. `debit` pauses the account for about a minute
   first, so a call in progress is ended and billed before the credit goes.
 
+## Support form
+
+`/support` lets visitors write to you without an account, with an optional email address for a reply.
+Each message goes out as one email and isn't stored. Set `SUPPORT_TO` and the `SMTP_` settings in
+`.env` (see `.env.example`), and `SUPPORT_PGP_KEY` so only you can read the messages. To reply, write
+to the address inside the message: a plain Reply goes to your own sending address.
+
+The API also emails that address when something fails (calls paused, a payment that needs you), at
+most once an hour: what failed and how often, without accounts, calls, addresses or error text. The
+details are in `docker compose logs api`. It can't tell you that the whole server is down or that the
+API didn't start; use an outside uptime check for that.
+
+## Free calls
+
+Between two browsers, free and end-to-end encrypted: someone with an account makes a link
+and sends it to one person, who needs no account.
+
+The `/talk` page. Calls go through a TURN relay (coturn) in the `turn` service, so neither side
+learns the other's IP address.
+
+1. In `.env`: `TURN_SECRET` from `openssl rand -hex 32`, and
+   `TURN_URLS=turn:<domain>:3478?transport=udp,turn:<domain>:3478?transport=tcp`.
+2. Open port 3478, UDP and TCP, in the cloud firewall (on Oracle Cloud, the subnet's security list).
+   Docker opens it on the server itself, as it does for 80 and 443.
+3. Run `docker compose --profile turn up -d` (or add `turn` to `COMPOSE_PROFILES`). It also restarts
+   the API with the new settings.
+
+- What the browsers send each other through the API is sealed with a key from the link's
+  `#fragment`, which browsers never send, so the server can't read or change it. Links, and who is
+  using each, live only in the API's memory and go 24 hours after the link is made. Restarting the
+  API ends every link.
+- The relay sits alone on its own network and only relays to itself, so it can't be used to reach
+  anything else. It allows 32 KB/s per session (voice needs about 8). If 10.231.78.0/29 is taken
+  on your server, set another range with `TURN_NET`.
+- Its output goes nowhere (Docker's `none` log driver), so `docker compose logs turn` shows
+  nothing. To debug it, run it once with `logging` removed.
+- It runs as nobody, read-only, with one capability: the image's binary carries
+  `NET_BIND_SERVICE` and won't start without it.
+- Making a link takes an account and counts against `RATE_LIMIT_FREE_CALLS_PER_HOUR`.
+
 ## Start
 
 ```bash
@@ -229,7 +272,8 @@ docker compose up -d
 - This builds the images, creates the database, applies its migrations (the `migrate` service,
   which then exits) and starts Postgres, the API, the web app and Caddy. `docker compose ps` shows
   their state.
-- No container runs as root or keeps any Linux capability, and none can change its own files.
+- No container runs as root or can change its own files, and none keeps any Linux capability
+  except the free-call relay, which keeps one (see Free calls).
   Only the API and the migrations reach the database, which can't reach the Internet. The API's
   login can only read and write rows, and the superuser can only log in from inside the database
   container (the backup commands below).

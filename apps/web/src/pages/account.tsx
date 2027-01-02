@@ -1,11 +1,12 @@
 import { dailyCap, formatUsd, newAccountUntil } from '@app/shared';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Redirect, useLocation } from 'wouter';
 import { AlertIcon, CheckIcon, CopyIcon } from '../components/icons.tsx';
 import { Loading, PageTitle, useOneTimeFlag } from '../components/layout.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { useAuth, type Account } from '../lib/auth.tsx';
 import { day, dollars } from '../lib/format.ts';
+import type { Topup } from '../lib/payments.ts';
 import { useSite } from '../lib/site.tsx';
 
 function StatusNotice({ account }: { account: Account }) {
@@ -64,6 +65,63 @@ function Balance({ account }: { account: Account }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+const PROGRESS: Record<NonNullable<Topup['progress']> | 'none', string> = {
+  none: 'not received yet',
+  partial: 'part of it has arrived',
+  received: 'received, confirming',
+  late: 'arrived late',
+};
+
+/** Top-ups on their way: the way back to the tracker after closing it, or after a swap. */
+function OnTheWay() {
+  const { refresh } = useAuth();
+  const [topups, setTopups] = useState<Topup[]>([]);
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    let before: string[] = [];
+    const load = () => {
+      api<{ topups: Topup[] }>('/api/topups').then(
+        (next) => {
+          if (stopped) return;
+          setTopups(next.topups);
+          // One finished: show the new balance.
+          const ids = next.topups.map((topup) => topup.id);
+          if (before.some((id) => !ids.includes(id))) void refresh();
+          before = ids;
+          if (ids.length) timer = window.setTimeout(load, 20_000);
+        },
+        // Nothing to show: the balance above still works.
+        () => undefined,
+      );
+    };
+    load();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [refresh]);
+  if (!topups.length) return null;
+  return (
+    <section className="panel p-6" aria-labelledby="onway-heading">
+      <h2 id="onway-heading" className="text-lg">
+        {topups.some((topup) => topup.progress) ? 'Payments on the way' : 'Your last top-up'}
+      </h2>
+      <ul className="mt-2 divide-y divide-line">
+        {topups.map((topup) => (
+          <li key={topup.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
+            <strong className="figures">{formatUsd(topup.amountMicros)}</strong>
+            <span>{PROGRESS[topup.progress ?? 'none']}</span>
+            <Link href={`/topup/return?payment=${topup.id}`} className="ml-auto">
+              Track
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -235,6 +293,7 @@ export default function AccountPage() {
       <div className="grid gap-8 lg:grid-cols-[minmax(0,22rem)_1fr] lg:gap-x-12">
         <div className="grid content-start gap-8">
           <Balance account={account} />
+          <OnTheWay />
           <Sessions />
         </div>
         <div className="grid content-start gap-8">

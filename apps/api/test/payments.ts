@@ -16,6 +16,7 @@ interface FakeInvoice {
   storeId: string;
   checkoutLink: string;
   status: string;
+  additionalStatus?: string;
   amount: string;
   currency: string;
   metadata: Record<string, unknown>;

@@ -17,10 +17,13 @@ const Topup = lazy(() => import('./pages/topup.tsx'));
 const TopupReturn = lazy(() => import('./pages/topup-return.tsx'));
 const Call = lazy(() => import('./pages/call.tsx'));
 const HowItWorks = lazy(() => import('./pages/how-it-works.tsx'));
+const Talk = lazy(() => import('./pages/talk.tsx'));
+const Support = lazy(() => import('./pages/support.tsx'));
 
 const TITLES: Record<string, string> = {
   '/how-it-works': 'How it works',
   '/rates': 'Rates',
+  '/support': 'Support',
   '/faq': 'Questions',
   '/signup': 'Create an account',
   '/login': 'Log in',
@@ -31,12 +34,13 @@ const TITLES: Record<string, string> = {
   '/terms': 'Terms of service',
   '/privacy': 'Privacy policy',
   '/acceptable-use': 'Acceptable use',
+  '/talk': 'Free calls',
 };
 
 function useTitleAndScroll() {
   const [location] = useLocation();
   useEffect(() => {
-    const page = TITLES[location];
+    const page = TITLES[location.replace(/^\/talk\/.*/, '/talk')];
     document.title = page ? `${page} · ${PROJECT_NAME}` : PROJECT_NAME;
     window.scrollTo(0, 0);
   }, [location]);
@@ -95,6 +99,8 @@ function Routes() {
                 <Route path="/topup" component={Topup} />
                 <Route path="/topup/return" component={TopupReturn} />
                 <Route path="/call" component={Call} />
+                <Route path="/talk/:id?" component={Talk} />
+                <Route path="/support" component={Support} />
                 <Route path="/terms">{() => <Legal page="terms" />}</Route>
                 <Route path="/privacy">{() => <Legal page="privacy" />}</Route>
                 <Route path="/acceptable-use">{() => <Legal page="acceptable-use" />}</Route>

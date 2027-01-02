@@ -165,7 +165,7 @@ const CHECK_AFTER = sql`now() - interval '15 minutes'`;
 export async function checkPendingPayments(
   db: Db,
   providers: readonly PaymentProvider[],
-  log: { warn: (fields: object, message: string) => void },
+  log: Record<'error' | 'warn', (fields: object, message: string) => void>,
 ): Promise<number> {
   let credited = 0;
   for (const provider of providers) {
@@ -188,7 +188,7 @@ export async function checkPendingPayments(
           const outcome = await applyPaymentEvent(db, provider, event);
           if (outcome === 'credited') credited += 1;
           if (outcome === 'mismatch' || outcome === 'orphaned')
-            log.warn(
+            log.error(
               { provider: provider.id, outcome },
               'a pending top-up could not be credited; see the provider',
             );

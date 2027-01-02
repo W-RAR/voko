@@ -25,6 +25,8 @@ const PAGES = [
   '/acceptable-use',
   '/login',
   '/call',
+  '/talk',
+  '/support',
   '/no-such-page',
 ];
 

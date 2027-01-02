@@ -34,6 +34,14 @@ export function fakeTelnyx(options: { now?: () => number } = {}) {
       ani_override_type: 'always',
     },
   };
+  /** The Call Control app's outbound voice profile. */
+  const profile: Record<string, unknown> = {
+    id: 'ovp-1',
+    enabled: true,
+    whitelisted_destinations: ['GB', 'US'],
+    max_destination_rate: null,
+  };
+  const callControlApp = { outbound: { outbound_voice_profile_id: 'ovp-1' as string | null } };
   /** The account's numbers: by default one, on the Call Control app, without emergency service. */
   const numbers: Array<Record<string, unknown>> = [
     {
@@ -79,6 +87,12 @@ export function fakeTelnyx(options: { now?: () => number } = {}) {
     }
     if (method === 'GET' && path.startsWith('/credential_connections/')) {
       return json(200, { data: { id: path.split('/')[2], ...connection } });
+    }
+    if (method === 'GET' && path.startsWith('/call_control_applications/')) {
+      return json(200, { data: { id: path.split('/')[2], ...callControlApp } });
+    }
+    if (method === 'GET' && path === `/outbound_voice_profiles/${String(profile.id)}`) {
+      return json(200, { data: profile });
     }
     if (method === 'GET' && path.startsWith('/phone_numbers?')) return paged(url, numbers);
     if (method === 'POST' && path === '/telephony_credentials') {
@@ -167,6 +181,8 @@ export function fakeTelnyx(options: { now?: () => number } = {}) {
     failures,
     holds,
     connection,
+    profile,
+    callControlApp,
     numbers,
     webhook,
     /** Marks stored credentials as expired. */

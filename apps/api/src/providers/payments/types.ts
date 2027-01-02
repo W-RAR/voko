@@ -38,6 +38,9 @@ export type PaymentEvent =
       amountMicros: number;
     };
 
+/** What the provider has seen of an unfinished payment. "late": paid in full, but after it expired. */
+export type Progress = 'received' | 'partial' | 'late';
+
 export class WebhookSignatureError extends Error {
   override name = 'WebhookSignatureError';
 }
@@ -64,6 +67,8 @@ export interface PaymentProvider {
   parseWebhook(rawBody: Buffer, headers: Headers): Promise<PaymentEvent[]>;
   /** For providers that don't retry webhooks for long: checks a top-up still pending. */
   checkPayment?: (externalId: string) => Promise<PaymentEvent[]>;
+  /** For the visitor's tracker only; crediting never depends on it. Null while nothing has arrived. */
+  progress?: (externalId: string) => Promise<Progress | null>;
 }
 
 export const header = (headers: Headers, name: string): string =>
